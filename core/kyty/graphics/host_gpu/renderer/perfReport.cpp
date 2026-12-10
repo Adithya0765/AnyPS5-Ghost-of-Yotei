@@ -99,7 +99,7 @@ void NoteFlip(CommandScheduler& scheduler) {
 		                        std::getenv("KYTY_GPU_SPIN_US") != nullptr ? std::getenv("KYTY_GPU_SPIN_US") : "(default)",
 		                        std::getenv("KYTY_VRAM_BUDGET_MB") != nullptr ? std::getenv("KYTY_VRAM_BUDGET_MB") : "(auto)"));
 		if (budget > 0 && budget <= 6ull * 1024ull * 1024ull * 1024ull) {
-			Emit(state, fmt::format("[kyty-perf] hint: low VRAM detected. Use 1080p+ladder15 patch (docs/yotei/patches/yotei-1.512-1080p-ladder15.toml), set KYTY_ASYNC_PIPELINES=1 KYTY_GPU_SPIN_US=0, keep RT off, close background apps.\n"));
+			Emit(state, fmt::format("[kyty-perf] hint: low VRAM detected. Use a lower-resolution or lower-LOD patch when available, set KYTY_ASYNC_PIPELINES=1 KYTY_GPU_SPIN_US=0, keep RT off, close background apps.\n"));
 		}
 		Emit(state, fmt::format("[kyty-perf] hint: paste the [kyty-perf] lines back for tuning. For deeper GPU breakdown also set KYTY_GPU_TIME=1.\n"));
 	}
