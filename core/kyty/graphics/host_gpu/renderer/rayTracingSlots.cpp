@@ -791,7 +791,9 @@ void RayTracing::InitializeSlots() {
 				heap = std::max<uint64_t>(heap, memory.memoryHeaps[i].size);
 			}
 		}
-		m_budget = std::clamp(heap / 4, BudgetMin, BudgetMax);
+		const uint64_t min_budget = heap <= 6ull * 1024 * 1024 * 1024 ? 128ull << 20u : BudgetMin;
+		const uint64_t max_budget = heap <= 6ull * 1024 * 1024 * 1024 ? std::min<uint64_t>(BudgetMax, heap / 8) : BudgetMax;
+		m_budget = std::clamp(heap / 4, min_budget, max_budget);
 	}
 	LOGF("RayTracing: native ray tracing enabled, BLAS memory budget %llu MiB\n",
 	     static_cast<unsigned long long>(m_budget >> 20u));

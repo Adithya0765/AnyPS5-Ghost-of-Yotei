@@ -20,8 +20,10 @@
 #include "graphics/host_gpu/graphicContext.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <cinttypes>
 #include <condition_variable>
+#include <cstdlib>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -37,8 +39,8 @@ struct RecycledImage {
 	uint64_t            size       = 0;
 };
 
-constexpr size_t   RecycledImagesMax     = 32;
-constexpr uint64_t RecycledImageBytesMax = 256ull * 1024 * 1024;
+constexpr size_t   RecycledImagesMax     = 16;
+constexpr uint64_t RecycledImageBytesMax = 64ull * 1024 * 1024;
 
 std::mutex                 g_recycled_mutex;
 std::vector<RecycledImage> g_recycled;
@@ -181,6 +183,17 @@ void GraphicContext::DestroyAllocator() {
 	allocator = nullptr;
 }
 
+bool GraphicContext::CanReportMemoryUsage() const noexcept {
+	if (memory_budget_ext_enabled || m_memory_override_enabled) {
+		return true;
+	}
+	static const bool env_override = [] {
+		const char* raw = std::getenv("KYTY_VRAM_BUDGET_MB");
+		return raw != nullptr && raw[0] != '\0';
+	}();
+	return env_override;
+}
+
 void GraphicContext::LogMemoryBudget() const {
 	if (allocator == nullptr || physical_device == nullptr) {
 		return;
@@ -246,6 +259,24 @@ uint64_t GraphicContext::GetTotalMemoryBudget() const {
 	if (allocator == nullptr) {
 		return 0;
 	}
+	static const uint64_t env_budget_override = [] {
+		const char* raw = std::getenv("KYTY_VRAM_BUDGET_MB");
+		if (raw == nullptr || raw[0] == '\0') {
+			return uint64_t {0};
+		}
+		char*             end = nullptr;
+		errno                 = 0;
+		const auto        mb  = std::strtoull(raw, &end, 10);
+		if (errno != 0 || end == raw || *end != '\0' || mb == 0) {
+			LOGF("invalid KYTY_VRAM_BUDGET_MB: %s\n", raw);
+			return uint64_t {0};
+		}
+		LOGF("KYTY_VRAM_BUDGET_MB=%llu\n", static_cast<unsigned long long>(mb));
+		return static_cast<uint64_t>(mb) * 1024ull * 1024ull;
+	}();
+	if (env_budget_override != 0) {
+		return env_budget_override;
+	}
 	VmaBudget budgets[VK_MAX_MEMORY_HEAPS] {};
 	vmaGetHeapBudgets(allocator, budgets);
 	const bool discrete =
@@ -266,7 +297,10 @@ uint64_t GraphicContext::GetTotalMemoryBudget() const {
 		}
 	}
 	if (discrete) {
-		return budget - std::min<uint64_t>(budget / 8, 1024ull * 1024 * 1024);
+		const auto base_reserve = std::min<uint64_t>(budget / 8, 1024ull * 1024 * 1024);
+		const auto reserve =
+		    budget <= 4ull * 1024 * 1024 * 1024 ? std::max<uint64_t>(base_reserve, 512ull * 1024 * 1024) : base_reserve;
+		return budget > reserve ? budget - reserve : budget;
 	}
 	constexpr uint64_t system_reserve = 8ull * 1024 * 1024 * 1024;
 	const auto         available      = budget > usage ? budget - usage : uint64_t {0};
@@ -304,6 +338,16 @@ bool GraphicContext::CreateImage(const vk::ImageCreateInfo& image_info, VulkanIm
 			result = static_cast<vk::Result>(vmaCreateImage(
 			    allocator, static_cast<const vk::ImageCreateInfo::NativeType*>(image_info),
 			    &alloc_info, &native_image, &image.allocation, nullptr));
+		}
+		if (result == vk::Result::eErrorOutOfDeviceMemory) {
+			LOGF("Image allocation ran out of device memory with budget enforcement: format=%u extent=%ux%ux%u; retrying without the budget limit\n",
+			     static_cast<unsigned>(image_info.format), image_info.extent.width, image_info.extent.height,
+			     image_info.extent.depth);
+			LogMemoryBudget();
+			alloc_info.flags &= ~VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT;
+			result = static_cast<vk::Result>(vmaCreateImage(
+			    allocator, static_cast<const vk::ImageCreateInfo::NativeType*>(image_info), &alloc_info,
+			    &native_image, &image.allocation, nullptr));
 		}
 		if (result != vk::Result::eSuccess) {
 			image.image = native_image;
