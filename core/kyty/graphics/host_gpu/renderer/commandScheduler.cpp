@@ -7,6 +7,7 @@
 #include "graphics/host_gpu/graphicContext.h"
 #include "graphics/host_gpu/renderer/cache/inPlaceMemory.h"
 #include "graphics/host_gpu/renderer/gpuTime.h"
+#include "graphics/host_gpu/renderer/perfReport.h"
 #if defined(ANYPS5_KYTY)
 #include "graphics/guest_gpu/graphicsRun.h"
 #endif
@@ -330,6 +331,7 @@ void CommandScheduler::DeferFlipCompletion(Common::UniqueFunction<void>&& comple
 	if (GpuTime::Enabled()) {
 		GpuTime::NoteFlip();
 	}
+	PerfReport::NoteFlip(*this);
 	const uint64_t previous = std::exchange(m_last_flip_tick, CurrentTick());
 	if (!m_flips_in_place && InPlaceMemory::Live() && previous < CurrentTick()) {
 		if (EarlyFlipEnabled()) {

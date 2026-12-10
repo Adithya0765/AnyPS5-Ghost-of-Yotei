@@ -173,11 +173,29 @@ void TextureCache::UpdateMemoryThresholds(uint64_t budget_bytes) {
 	constexpr int64_t GiB = 1024ll * 1024 * 1024;
 	const auto        budget = static_cast<int64_t>(std::min<uint64_t>(budget_bytes, INT64_MAX));
 	const auto        threshold = std::min<int64_t>(budget, 8 * GiB);
+	const bool        low_vram = budget <= 6 * GiB;
+	const auto        pressure_ratio = low_vram ? 5 : 6;
+	const auto        critical_ratio = low_vram ? 3 : 2;
+	const auto        pressure_headroom = std::max<int64_t>(pressure_ratio * threshold / 10, GiB);
+	const auto        critical_headroom = std::max<int64_t>(critical_ratio * threshold / 10, GiB / 2);
+	const auto        pressure_cap = low_vram ? budget - budget / 4 : budget - GiB;
+	const auto        critical_cap = low_vram ? budget - budget / 8 : budget - GiB / 2;
 	m_pressure_gc_memory = static_cast<uint64_t>(
-	    std::max<int64_t>(std::min(budget - 6 * threshold / 10, budget - GiB), GiB + GiB / 2));
+	    std::max<int64_t>(std::min(budget - pressure_headroom, pressure_cap), budget / 4));
 	m_critical_gc_memory = static_cast<uint64_t>(
-	    std::max<int64_t>(std::min(budget - 2 * threshold / 10, budget - GiB / 2), 3 * GiB));
-	m_trigger_gc_memory = static_cast<uint64_t>(std::max<int64_t>((budget - threshold) / 2, 0));
+	    std::max<int64_t>(std::min(budget - critical_headroom, critical_cap), budget / 2));
+	m_trigger_gc_memory = static_cast<uint64_t>(std::max<int64_t>((budget - threshold) / 2, budget / 5));
+	static bool logged = false;
+	if (!logged && budget > 0) {
+		logged = true;
+		LOGF("TextureCache: VRAM budget %.2f GiB, pressure %.2f GiB, critical %.2f GiB\n",
+		     static_cast<double>(budget) / static_cast<double>(GiB),
+		     static_cast<double>(m_pressure_gc_memory) / static_cast<double>(GiB),
+		     static_cast<double>(m_critical_gc_memory) / static_cast<double>(GiB));
+		if (low_vram) {
+			LOGF("TextureCache: low-VRAM mode (<=6 GiB); use the 1080p patch and keep async pipelines on\n");
+		}
+	}
 }
 
 TextureCache::~TextureCache() {
@@ -4067,14 +4085,18 @@ void TextureCache::RunGarbageCollector() {
 	const auto collect = [&](bool allow_aggressive) KYTY_REQUIRES(m_lock) {
 		bool     pressured  = m_total_used_memory >= m_pressure_gc_memory;
 		bool     aggressive = allow_aggressive && m_total_used_memory >= m_critical_gc_memory;
+		const bool low_vram = m_memory_budget != 0 && m_memory_budget <= 6ull * 1024 * 1024 * 1024;
 		uint64_t age        = 16;
 		size_t   deletions  = 10;
 		if (aggressive) {
 			age       = 2;
-			deletions = 40;
+			deletions = low_vram ? 64 : 40;
 		} else if (pressured) {
-			age       = 8;
-			deletions = 20;
+			age       = low_vram ? 4 : 8;
+			deletions = low_vram ? 32 : 20;
+		} else if (low_vram) {
+			age       = 10;
+			deletions = 16;
 		}
 		age = std::min(age, tick);
 		std::vector<ImageId> candidates;
@@ -4093,7 +4115,9 @@ void TextureCache::RunGarbageCollector() {
 			}
 			if (owner->usage.render_target && owner->info.extent.width <= 1024 &&
 			    owner->info.extent.height <= 1024) {
-				continue;
+				if (!aggressive) {
+					continue;
+				}
 			}
 			if (owner->SafeToDownload() &&
 			    ((!pressured && owner->lru_tick + GcDownloadAge > tick) || owner->info.HasStencil() ||

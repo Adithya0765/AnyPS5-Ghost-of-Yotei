@@ -362,12 +362,14 @@ BufferCache::BufferCache(GraphicContext& graphics, CommandScheduler& scheduler,
       m_gds_buffer(graphics, scheduler, MemoryUsage::Stream, 0, AllFlags, GdsBufferSize),
       m_bda_pagetable_buffer(graphics, scheduler, MemoryUsage::DeviceLocal, 0, AllFlags,
                              BDA_PAGETABLE_SIZE),
-      m_memory_tracker(page_manager),
-      m_staging_buffer(graphics, scheduler, MemoryUsage::Upload, 512 * MiB),
-      m_stream_buffer(graphics, scheduler, MemoryUsage::Stream, 64 * MiB),
-      m_download_buffer(graphics, scheduler, MemoryUsage::Download, 64 * MiB),
-      m_device_buffer(graphics, scheduler, MemoryUsage::DeviceLocal, 128 * MiB),
-      m_texture_cache(texture_cache) {
+	      m_memory_tracker(page_manager),
+	      m_staging_buffer(graphics, scheduler, MemoryUsage::Upload,
+	                       graphics.GetTotalMemoryBudget() != 0 && graphics.GetTotalMemoryBudget() <= 6ull * 1024 * 1024 * 1024 ? 256 * MiB : 512 * MiB),
+	      m_stream_buffer(graphics, scheduler, MemoryUsage::Stream, 64 * MiB),
+	      m_download_buffer(graphics, scheduler, MemoryUsage::Download, 64 * MiB),
+	      m_device_buffer(graphics, scheduler, MemoryUsage::DeviceLocal,
+	                      graphics.GetTotalMemoryBudget() != 0 && graphics.GetTotalMemoryBudget() <= 6ull * 1024 * 1024 * 1024 ? 64 * MiB : 128 * MiB),
+	      m_texture_cache(texture_cache) {
 	if (InPlaceMemory::Requested()) {
 		m_in_place = std::make_unique<InPlaceMemory>();
 	}
@@ -401,10 +403,16 @@ void BufferCache::UpdateMemoryThresholds(uint64_t budget_bytes) {
 	constexpr int64_t target_threshold = 8 * GiB;
 	const auto        budget           = static_cast<int64_t>(std::min<uint64_t>(budget_bytes, INT64_MAX));
 	const auto        threshold        = std::min(budget, target_threshold);
-	const auto        expected         = std::min(budget - 6 * threshold / 10, budget - GiB);
-	const auto        critical         = std::min(budget - 2 * threshold / 10, budget - GiB / 2);
-	m_trigger_gc_memory                = static_cast<uint64_t>(std::max<int64_t>(expected, GiB));
-	m_critical_gc_memory               = static_cast<uint64_t>(std::max<int64_t>(critical, 2 * GiB));
+	const bool        low_vram         = budget <= 6 * GiB;
+	const auto        pressure_ratio   = low_vram ? 5 : 6;
+	const auto        critical_ratio   = low_vram ? 3 : 2;
+	const auto        expected         = std::min(budget - pressure_ratio * threshold / 10,
+	                                               low_vram ? budget - budget / 4 : budget - GiB);
+	const auto        critical         = std::min(budget - critical_ratio * threshold / 10,
+	                                               low_vram ? budget - budget / 8 : budget - GiB / 2);
+	m_trigger_gc_memory                = static_cast<uint64_t>(std::max<int64_t>(
+	    low_vram ? std::min<int64_t>(expected, budget / 3) : expected, budget / 4));
+	m_critical_gc_memory               = static_cast<uint64_t>(std::max<int64_t>(critical, budget / 2));
 }
 
 BufferCache::~BufferCache() {
@@ -3272,8 +3280,9 @@ void BufferCache::RunGarbageCollector() {
 	}
 
 	const bool     aggressive = m_total_used_memory >= m_critical_gc_memory;
-	const uint64_t age        = std::min<uint64_t>(aggressive ? 80 : 160, tick);
-	const size_t   limit      = aggressive ? 64 : 32;
+	const bool     low_vram   = m_memory_budget != 0 && m_memory_budget <= 6ull * 1024 * 1024 * 1024;
+	const uint64_t age        = std::min<uint64_t>(aggressive ? (low_vram ? 40 : 80) : (low_vram ? 96 : 160), tick);
+	const size_t   limit      = aggressive ? (low_vram ? 96 : 64) : (low_vram ? 48 : 32);
 
 	std::vector<BufferId> dirty_buffers;
 	size_t                retire_count = 0;
@@ -3285,7 +3294,7 @@ void BufferCache::RunGarbageCollector() {
 		m_memory_tracker.ValidateGpuDirtyOwnership(m_gpu_modified_ranges, buffer.CpuAddress(),
 		                                           buffer.Size(), "garbage collection");
 		const bool dirty = m_memory_tracker.IsRegionGpuModified(buffer.CpuAddress(), buffer.Size());
-		if (dirty && !aggressive) {
+		if (dirty && !aggressive && !low_vram) {
 			return false;
 		}
 		if (dirty) {
@@ -3317,6 +3326,9 @@ void BufferCache::RunGarbageCollector() {
 		}
 		Unregister(id);
 		m_slot_buffers.erase(id);
+	}
+	if (aggressive) {
+		m_graphics.TrimRecycledImages();
 	}
 }
 
