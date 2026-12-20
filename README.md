@@ -59,7 +59,13 @@ takes one `--patches` file per conversion, which is why the 1080p + ladder files
 | 01.512.000 | [`yotei-1.512-1080p-ladder11.toml`](docs/yotei/patches/yotei-1.512-1080p-ladder11.toml) | 1080p + row 11: LOD scale 0.2, two sun shadow views fewer | **159** (+51 %) |
 | 01.512.000 | [`yotei-1.512-1080p-ladder15.toml`](docs/yotei/patches/yotei-1.512-1080p-ladder15.toml) | 1080p + row 15: LOD scale 0.1, three sun shadow views fewer, small shadow casters dropped | **167** (+59 %) |
 | 01.512.000 | [`ladder7`](docs/yotei/patches/yotei-1.512-ladder7.toml), [`ladder11`](docs/yotei/patches/yotei-1.512-ladder11.toml), [`ladder15`](docs/yotei/patches/yotei-1.512-ladder15.toml) | the same rows without the 1080p patch (4K output) | not measured |
-| 02.002.000 | [DarthPotato/yotei-patches](https://github.com/DarthPotato/yotei-patches) | 1080p, rows 15 and 11, and a file that keeps ray-traced GI off | 15.6 fps at 1080p, ~23.8 fps with row 15 (his Ryzen 5 3600 + RTX 3080 desktop) |
+| 02.002.000 | [`yotei-2.002-1080p.toml`](docs/yotei/patches/yotei-2.002-1080p.toml) | fixed 1080p render and output | not measured here |
+| 02.002.000 | [`yotei-2.002-1080p-ladder11.toml`](docs/yotei/patches/yotei-2.002-1080p-ladder11.toml) | 1080p + row 11 | not measured here |
+| 02.002.000 | [`yotei-2.002-1080p-ladder15.toml`](docs/yotei/patches/yotei-2.002-1080p-ladder15.toml) | 1080p + row 15 (RTGI unchanged) | not measured here |
+| 02.002.000 | [`yotei-2.002-1080p-ladder15-rtgi-off.toml`](docs/yotei/patches/yotei-2.002-1080p-ladder15-rtgi-off.toml) | **Recommended:** 1080p + row 15 + RTGI off | ~23.8 fps source measurement (RTX 3080 desktop) |
+| 02.002.000 | [`yotei-2.002-ladder11.toml`](docs/yotei/patches/yotei-2.002-ladder11.toml), [`yotei-2.002-ladder15.toml`](docs/yotei/patches/yotei-2.002-ladder15.toml) | rows 11 or 15 without changing render/output size | not measured here |
+| 02.002.000 | [`yotei-2.002-rtgi-off.toml`](docs/yotei/patches/yotei-2.002-rtgi-off.toml) | RTGI off patch sites only; merge into one TOML if combining | not measured here |
+| 02.002.000 | upstream reference: [DarthPotato/yotei-patches](https://github.com/DarthPotato/yotei-patches) | patches and benchmark source (Ryzen 5 3600 + RTX 3080 desktop: 15.6 fps at 1080p, ~23.8 fps with row 15) | |
 
 <sub>Our laptop (i9-11900H + RTX 3080 Laptop), yotei/best next9 on 01.512.000, standing at the Teshio save, warm cache,
 `KYTY_ASYNC_PIPELINES=0 KYTY_GPU_SPIN_US=0`, 240 s legs on 11-27, the rate after the world loads; two legs each in
@@ -101,13 +107,16 @@ To apply one, unwrap the eboot, check the file against it, then convert with it:
 
 ```
 python tools/unwrap_self.py <dump>/app0/eboot.bin eboot.elf
-relinker --verify-patches docs/yotei/patches/yotei-1.512-1080p-ladder15.toml eboot.elf
-relinker <your usual options> --patches docs/yotei/patches/yotei-1.512-1080p-ladder15.toml eboot.elf <runtime>/eboot.exe
+# Use only the patch set matching your installed game version. For 02.002.000, recommended:
+relinker --verify-patches docs/yotei/patches/yotei-2.002-1080p-ladder15-rtgi-off.toml eboot.elf
+relinker <your usual options> --patches docs/yotei/patches/yotei-2.002-1080p-ladder15-rtgi-off.toml eboot.elf <runtime>/eboot.exe
 ```
 
-`--verify-patches` must report every site ok (5 for the 1080p file, 16 for a ladder file, 21 for 1080p + ladder) and
-none mismatched; a mismatch means another game version. The 01.512.000 files are for app0/eboot.bin md5
-`41c6624c2b515c6608c49fa55ae3d418`.
+`--verify-patches` must report every site ok and none mismatched. Patch-site counts: 01.512.000 has 5 for 1080p, 16 for
+a ladder, and 21 for 1080p + ladder; 02.002.000 has 5, 17, and 22 respectively, or 32 for the recommended file with
+RTGI disabled. A mismatch means the eboot version differs from the patch. The 01.512.000 files are for app0/eboot.bin
+md5 `41c6624c2b515c6608c49fa55ae3d418`; the 02.002.000 patch sites target the unwrapped eboot SHA-256
+`519f5661708514d04ab2dd3e6ce889f8d3b2b315d13eac3f4124edd656d96376`.
 
 - **The ladder rows make the game look worse on purpose**: lower-detail models, sparser grass and fewer shadows. They are
   for playability, not for comparing builds; all our other numbers are the 1080p patch at full detail. Rows 16-21 also
@@ -118,14 +127,15 @@ none mismatched; a mismatch means another game version. The 01.512.000 files are
 - **For playing, keep `KYTY_ASYNC_PIPELINES=1`** (AnyKyty's default). Our measurements use `0` so that nothing pops
   in, but then the game freezes whenever a new pipeline compiles.
 - **Don't turn on ray tracing in the game's menu**: it stops with `Insufficient RTGI memory`, and the setting is saved
-  with your game. DarthPotato's 02.002.000 repository has a patch that keeps ray-traced GI off.
+  with your game. For 02.002.000, use the recommended combined patch above, which keeps ray-traced GI off.
 - **A cold first run can commit about 40 GB of memory**: on a machine with less RAM, leave the Windows page file
   system-managed.
 - **A 1.008 save works on 01.512.000**: our Teshio save from 1.008 loads straight into the world.
 
-Credits: the 1080p sites are shahulmubeen-a's 02.002.000 patch; the quality ladder, its addresses for 01.512.000 and
-02.002.000 and the patch technique are DarthPotato's ([yotei-patches](https://github.com/DarthPotato/yotei-patches),
-CC0). We ported both to 01.512.000 and checked every site with `--verify-patches`.
+Credits: the 1080p sites are shahulmubeen-a's 02.002.000 patch; the quality ladder, RTGI-off patch, its addresses and
+patch technique are from DarthPotato ([yotei-patches](https://github.com/DarthPotato/yotei-patches), CC0). The local
+02.002.000 files preserve those 02.002 patch sites; we do not have that version's eboot in this checkout to independently
+run `--verify-patches`. The 01.512.000 ports were verified against their matching eboot.
 
 ## Speed over time
 
@@ -283,16 +293,16 @@ Without `-DANYPS5_KYTY_DLL=ON` you get AnyKyty's normal build (about 20 % slower
 driver, so `-DANYPS5_GPU_BACKEND=kyty` is no longer needed (it is still accepted; an old build directory configured with
 another value has to be configured anew).
 
-For 1080p (recommended), add the patch file
-[`docs/yotei/patches/yotei-1.512-1080p.toml`](docs/yotei/patches/yotei-1.512-1080p.toml) to your relinker command. It
-is shahulmubeen-a's 1080p patch for 02.002.000, ported to 01.512.000 (the version we test now; app0/eboot.bin md5
-`41c6624c2b515c6608c49fa55ae3d418`); this build's relinker applies all five of its sites. For v1.008 use
-[`docs/yotei/yotei-1.008-1080p.toml`](docs/yotei/yotei-1.008-1080p.toml) (app0/eboot.bin md5
-`748168945449666277eb772f7a371cbc`). The other speed settings are in [performance options](#performance-options).
+For 1080p, choose the patch for your exact game version: use
+[`yotei-2.002-1080p.toml`](docs/yotei/patches/yotei-2.002-1080p.toml) for 02.002.000, or
+[`yotei-1.512-1080p.toml`](docs/yotei/patches/yotei-1.512-1080p.toml) for 01.512.000 (app0/eboot.bin md5
+`41c6624c2b515c6608c49fa55ae3d418`). For v1.008 use [`docs/yotei/yotei-1.008-1080p.toml`](docs/yotei/yotei-1.008-1080p.toml)
+(app0/eboot.bin md5 `748168945449666277eb772f7a371cbc`). More settings, including the recommended 02.002.000 combined
+patch, are in [performance options](#performance-options).
 
 ```
 python tools/unwrap_self.py <dump>/app0/eboot.bin eboot.elf
-relinker <your usual options> --frame-red-zone --patches docs/yotei/patches/yotei-1.512-1080p.toml eboot.elf <runtime>/eboot.exe
+relinker <your usual options> --frame-red-zone --patches docs/yotei/patches/yotei-2.002-1080p-ladder15-rtgi-off.toml eboot.elf <runtime>/eboot.exe
 ```
 
 **`--frame-red-zone` is the relinker's default on this base** (a Windows conversion with the Kyty backend frames the red zone by itself; passing the option is harmless). AnyKyty tracks guest writes with page faults, and on Windows a fault can overwrite values a leaf function keeps below the stack pointer, so AnyKyty stops at startup unless the title was converted with it. In Yōtei 1.008 the relinker frames 404 of the 406 such functions and lists the last 2 in the title's mark; AnyKyty then only stops if a fault lands inside those 2 small ranges, which didn't happen in our runs. A build of the earlier `yotei/best` (older relinker) still needs `APS5_ALLOW_UNFRAMED_FAULTS=1`.
@@ -351,6 +361,9 @@ ported KytyPS5's shorter SRT walkers himself (+4.0 % on Yōtei in his A/B), so o
 
 ## Updates
 
+- 2026-12-10: add local conversion patches for Ghost of Yōtei 02.002.000: fixed 1080p, ladder rows 11/15, and the
+  recommended 1080p + row 15 + RTGI-off combination. Patch bytes come from the CC0 upstream patch set; verify against
+  your own unwrapped eboot before converting. No matching game binary was available here for independent verification.
 - 2026-11-27: a catch-up to simnJS's newest AnyKyty (`0dea7e8b967`) with the profile trained on it, on game 01.512.000
   (the version we test now; our v1.008 save loads in it). Not a speed step: **104.98 and 104.69 presents per 10 s**
   against 106.65 and 101.99 for the 11-23 build in alternating 300 s legs of the same session (level, +0.5 %), about
