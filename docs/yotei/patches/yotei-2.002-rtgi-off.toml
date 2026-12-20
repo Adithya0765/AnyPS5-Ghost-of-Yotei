@@ -1,0 +1,85 @@
+# Ghost of Yōtei PPSA26344 v02.002.000. Patch sites ported from DarthPotato/yotei-patches (CC0 1.0).
+# Source eboot.elf SHA-256: 519f5661708514d04ab2dd3e6ce889f8d3b2b315d13eac3f4124edd656d96376. Addresses are ELF virtual addresses after tools/unwrap_self.py.
+# RTGI-off compatibility patch (10 patches); combine manually only if the relinker supports multiple patch files.
+# The source patch set reports expected bytes verified; verify against your own unwrapped eboot before conversion.
+format = 1
+
+[[patch]]
+name        = "rtgi_off_11062d4"
+description = "cmp byte [rip+rtgi_flag], 1 -> cmp byte [rip+const_zero], 1"
+target      = "eboot.elf"
+va          = 0x11062d4
+expected    = "803dd5bd2b0401"
+value       = "803d8b83940001"
+
+[[patch]]
+name        = "rtgi_off_11064ba"
+description = "cmp byte [rip+rtgi_flag], 1 -> cmp byte [rip+const_zero], 1"
+target      = "eboot.elf"
+va          = 0x11064ba
+expected    = "803defbb2b0401"
+value       = "803da581940001"
+
+[[patch]]
+name        = "rtgi_off_11091fa"
+description = "cmp byte [rip+rtgi_flag], 0 -> cmp byte [rip+const_zero], 0"
+target      = "eboot.elf"
+va          = 0x11091fa
+expected    = "803daf8e2b0400"
+value       = "803d6554940000"
+
+[[patch]]
+name        = "rtgi_off_13eeb8c"
+description = "cmp byte [rip+rtgi_flag], 1 -> cmp byte [rip+const_zero], 1"
+target      = "eboot.elf"
+va          = 0x13eeb8c
+expected    = "803d1d35fd0301"
+value       = "803dd3fa650001"
+
+[[patch]]
+name        = "rtgi_off_c17bc0"
+description = "cmp byte [rip+rtgi_flag], 1 -> cmp byte [rip+const_zero], 1"
+target      = "eboot.elf"
+va          = 0xc17bc0
+expected    = "803de9a47a0401"
+value       = "803d9f6ae30001"
+
+[[patch]]
+name        = "rtgi_off_c18652"
+description = "cmp byte [rip+rtgi_flag], 0 -> cmp byte [rip+const_zero], 0"
+target      = "eboot.elf"
+va          = 0xc18652
+expected    = "803d579a7a0400"
+value       = "803d0d60e30000"
+
+[[patch]]
+name        = "rtgi_off_c31e4e"
+description = "cmp byte [rip+rtgi_flag], 1 -> cmp byte [rip+const_zero], 1"
+target      = "eboot.elf"
+va          = 0xc31e4e
+expected    = "803d5b02790401"
+value       = "803d11c8e10001"
+
+[[patch]]
+name        = "rtgi_off_c36d52"
+description = "cmp byte [rip+rtgi_flag], 0 -> cmp byte [rip+const_zero], 0"
+target      = "eboot.elf"
+va          = 0xc36d52
+expected    = "803d57b3780400"
+value       = "803d0d79e10000"
+
+[[patch]]
+name        = "rtgi_off_c36d78"
+description = "cmp byte [rip+rtgi_flag], 1 -> cmp byte [rip+const_zero], 1"
+target      = "eboot.elf"
+va          = 0xc36d78
+expected    = "803d31b3780401"
+value       = "803de778e10001"
+
+[[patch]]
+name        = "rtgi_off_c36de0"
+description = "cmp byte [rip+rtgi_flag], 1 -> cmp byte [rip+const_zero], 1"
+target      = "eboot.elf"
+va          = 0xc36de0
+expected    = "803dc9b2780401"
+value       = "803d7f78e10001"
