@@ -491,60 +491,6 @@ void RequireMergedHullBarriers(const IR::Program& program) {
 	}
 }
 
-bool MergedHullOwnLaneMask(const IR::Inst& mask, std::unordered_set<const IR::Inst*>& seen) {
-	using namespace IR;
-	if (!seen.insert(&mask).second) return true;
-	const auto zero = [](Value value) {
-		value = value.Resolve();
-		return value.IsImmediate() && value.GetType() == Type::U32 && value.U32() == 0u;
-	};
-	for (const auto& use: mask.Uses()) {
-		const auto& user = *use.user;
-		switch (user.GetOpcode()) {
-			case ValueOpcode::Identity:
-			case ValueOpcode::Phi:
-			case ValueOpcode::CompositeExtractU32x4:
-			case ValueOpcode::BitwiseAnd32:
-			case ValueOpcode::BitwiseOr32:
-			case ValueOpcode::BitwiseXor32:
-			case ValueOpcode::BitwiseNot32:
-				if (!MergedHullOwnLaneMask(user, seen)) return false;
-				break;
-			case ValueOpcode::SelectU32:
-				if (use.operand == 0u || !MergedHullOwnLaneMask(user, seen)) return false;
-				break;
-			case ValueOpcode::IEqual32:
-			case ValueOpcode::INotEqual32:
-				if (!zero(user.Arg(1u - use.operand))) return false;
-				break;
-			case ValueOpcode::ShiftRightLogical32: {
-				const auto* index = user.Arg(1).Resolve().TryInstruction();
-				if (use.operand != 0u || index == nullptr ||
-				    index->GetOpcode() != ValueOpcode::BitwiseAnd32) {
-					return false;
-				}
-				const auto* lane = index->Arg(0).Resolve().TryInstruction();
-				const auto  low  = index->Arg(1).Resolve();
-				if (lane == nullptr || lane->GetOpcode() != ValueOpcode::LaneId ||
-				    !low.IsImmediate() || low.U32() != 31u) {
-					return false;
-				}
-				for (const auto& bit: user.Uses()) {
-					const auto one = bit.user->GetOpcode() == ValueOpcode::BitwiseAnd32
-					                     ? bit.user->Arg(1u - bit.operand).Resolve()
-					                     : Value {};
-					if (!one.IsImmediate() || one.GetType() != Type::U32 || one.U32() != 1u) {
-						return false;
-					}
-				}
-				break;
-			}
-			default: return false;
-		}
-	}
-	return true;
-}
-
 bool IsHullImmediate(IR::Value value, uint32_t expected) {
 	value = value.Resolve();
 	return value.IsImmediate() && value.GetType() == IR::Type::U32 && value.U32() == expected;
@@ -802,47 +748,49 @@ void LowerMergedHullQuadMasks(IR::Program& program) {
 	EliminateDeadCode(program.blocks);
 }
 
-void LowerMergedHullLanes(IR::Program& program) {
+IR::Value MergedHullWqmWord(IR::Block& block, IR::Block::iterator before, IR::Value word) {
+	using namespace IR;
+	const auto emit = [&](ValueOpcode opcode, std::initializer_list<Value> args) {
+		return Value(&*block.PrependNewInst(before, opcode, args));
+	};
+	auto expanded = emit(ValueOpcode::BitwiseOr32,
+	                     {word, emit(ValueOpcode::ShiftRightLogical32, {word, Value(1u)})});
+	expanded = emit(ValueOpcode::BitwiseOr32,
+	                {expanded, emit(ValueOpcode::ShiftRightLogical32, {expanded, Value(2u)})});
+	expanded = emit(ValueOpcode::BitwiseAnd32, {expanded, Value(0x11111111u)});
+	return emit(ValueOpcode::IMul32, {expanded, Value(0x0fu)});
+}
+
+void LowerMergedHullWqm(IR::Program& program) {
 	using namespace IR;
 	for (auto* block: program.blocks) {
 		for (auto it = block->begin(); it != block->end(); ++it) {
-			auto& inst = *it;
-			switch (inst.GetOpcode()) {
-				case ValueOpcode::ReadLane:
-				case ValueOpcode::WriteLane:
-				case ValueOpcode::DppMoveU32:
-				case ValueOpcode::DppUpdateU32:
-				case ValueOpcode::Permlane16U32:
-				case ValueOpcode::SwizzleU32:
-				case ValueOpcode::PermuteU32:
-				case ValueOpcode::BpermuteU32:
-				case ValueOpcode::SubgroupUMinU32:
-				case ValueOpcode::SubgroupUMaxU32:
-				case ValueOpcode::SubgroupOrU32:
-					EXIT("the merged hull program reads or writes another lane's register, which "
-					     "its hull stage does not hold at one lane per invocation (block pc "
-					     "0x%08x)\n",
-					     block->start_pc);
-				case ValueOpcode::Ballot: {
-					std::unordered_set<const Inst*> seen;
-					if (!MergedHullOwnLaneMask(inst, seen)) {
-						EXIT("the merged hull program uses a lane mask other than its own lane's "
-						     "bit (block pc 0x%08x)\n",
-						     block->start_pc);
-					}
-					const auto lane = Value(&*block->PrependNewInst(it, ValueOpcode::LaneId));
-					const auto bit  = Value(&*block->PrependNewInst(
-					    it, ValueOpcode::ShiftLeftLogical32, {Value(1u), lane}));
-					const auto low  = Value(&*block->PrependNewInst(
-					    it, ValueOpcode::SelectU32, {inst.Arg(0), bit, Value(0u)}));
-					inst.ReplaceUsesWith(Value(&*block->PrependNewInst(
-					    it, ValueOpcode::CompositeConstructU32x4,
-					    {low, Value(0u), Value(0u), Value(0u)})));
-					break;
-				}
-				case ValueOpcode::ConditionRef:
-				case ValueOpcode::ReadFirstLane: inst.ReplaceUsesWith(inst.Arg(0)); break;
-				default: break;
+			if (it->GetOpcode() != ValueOpcode::WqmU64) continue;
+			const auto source = it->Arg(0).Resolve();
+			const auto low = Value(&*block->PrependNewInst(
+			    it, ValueOpcode::CompositeExtractU64, {source, Value(0u)}));
+			const auto high = Value(&*block->PrependNewInst(
+			    it, ValueOpcode::CompositeExtractU64, {source, Value(1u)}));
+			const auto expanded_low  = MergedHullWqmWord(*block, it, low);
+			const auto expanded_high = MergedHullWqmWord(*block, it, high);
+			const auto result = Value(&*block->PrependNewInst(
+			    it, ValueOpcode::CompositeConstructU64, {expanded_low, expanded_high}));
+			it->ReplaceUsesWith(result);
+			it->Invalidate();
+		}
+	}
+}
+
+void LowerMergedHullLanes(IR::Program& program) {
+	using namespace IR;
+	// These operations are already emitted as subgroup operations by the SPIR-V backend.
+	// Keep them in the merged hull IR: replacing a ballot with a lane-local bit, or a
+	// read-first-lane with its input, loses values that belong to other control points.
+	// Keeping each operation at its original position also leaves guest barrier order intact.
+	for (auto* block: program.blocks) {
+		for (auto& inst: *block) {
+			if (inst.GetOpcode() == ValueOpcode::ConditionRef) {
+				inst.ReplaceUsesWith(inst.Arg(0));
 			}
 		}
 	}
@@ -1221,6 +1169,7 @@ bool LowerTessellationMemory(IR::Program& program, const CompileOptions& options
 		RequireMergedHullControlPoints(tess);
 		RequireMergedHullBarriers(program);
 		LowerMergedHullQuadMasks(program);
+		LowerMergedHullWqm(program);
 		LowerMergedHullLanes(program);
 		ConstantPropagationPass(program.blocks, program.wave_size);
 	}
