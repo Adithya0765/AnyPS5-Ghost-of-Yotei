@@ -138,8 +138,8 @@ void NoteFlip(CommandScheduler& scheduler) {
 	    used / (1024ull * 1024ull), budget / (1024ull * 1024ull),
 	    draws - state.last_draws,
 	    dispatch - state.last_dispatches,
-	    tex_evictions - state.last_tex_evictions,
-	    buf_evictions - state.last_buf_evictions,
+	    tex_ev - state.last_tex_evictions,
+	    buf_ev - state.last_buf_evictions,
 	    gpu_wait - state.last_gpu_waits,
 	    static_cast<double>(gpu_wait_ns - state.last_gpu_wait_ns) / 1000000.0,
 	    pipelines - state.last_pipelines,
@@ -147,8 +147,8 @@ void NoteFlip(CommandScheduler& scheduler) {
 
 	state.window_start        = now;
 	state.window_flips        = 0;
-	state.last_tex_evictions  = tex_evictions;
-	state.last_buf_evictions  = buf_evictions;
+	state.last_tex_evictions  = tex_ev;
+	state.last_buf_evictions  = buf_ev;
 	state.last_draws          = draws;
 	state.last_dispatches     = dispatch;
 	state.last_gpu_waits      = gpu_wait;
