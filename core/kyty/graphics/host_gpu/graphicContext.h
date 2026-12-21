@@ -132,10 +132,12 @@ struct GraphicContext {
 	[[nodiscard]] uint64_t GetTotalMemoryBudget() const;
 
 	struct HeapUsage {
-		uint64_t usage        = 0;
-		uint64_t budget       = 0;
-		uint32_t allocations  = 0;
-		bool     device_local = false;
+		uint64_t usage           = 0;
+		uint64_t budget          = 0;
+		uint64_t allocationBytes = 0;
+		uint64_t blockBytes      = 0;
+		uint32_t allocations     = 0;
+		bool     device_local    = false;
 	};
 	[[nodiscard]] uint32_t GetHeapUsage(std::span<HeapUsage, VK_MAX_MEMORY_HEAPS> heaps) const;
 	[[nodiscard]] bool     CreateImage(const vk::ImageCreateInfo& info, VulkanImage& image);
