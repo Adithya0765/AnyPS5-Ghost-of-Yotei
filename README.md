@@ -63,6 +63,7 @@ takes one `--patches` file per conversion, which is why the 1080p + ladder files
 | 02.002.000 | [`yotei-2.002-1080p-ladder11.toml`](docs/yotei/patches/yotei-2.002-1080p-ladder11.toml) | 1080p + row 11 | not measured here |
 | 02.002.000 | [`yotei-2.002-1080p-ladder15.toml`](docs/yotei/patches/yotei-2.002-1080p-ladder15.toml) | 1080p + row 15 (RTGI unchanged) | not measured here |
 | 02.002.000 | [`yotei-2.002-1080p-ladder15-rtgi-off.toml`](docs/yotei/patches/yotei-2.002-1080p-ladder15-rtgi-off.toml) | **Recommended:** 1080p + row 15 + RTGI off | ~23.8 fps source measurement (RTX 3080 desktop) |
+| 02.002.000 | [`yotei-2.002-720p-ladder15-rtgi-off.toml`](docs/yotei/patches/yotei-2.002-720p-ladder15-rtgi-off.toml) | **Experimental low-VRAM:** 720p + row 15 + RTGI off; may reduce render/memory pressure; unbenchmarked | not measured; no 30 FPS guarantee |
 | 02.002.000 | [`yotei-2.002-ladder11.toml`](docs/yotei/patches/yotei-2.002-ladder11.toml), [`yotei-2.002-ladder15.toml`](docs/yotei/patches/yotei-2.002-ladder15.toml) | rows 11 or 15 without changing render/output size | not measured here |
 | 02.002.000 | [`yotei-2.002-rtgi-off.toml`](docs/yotei/patches/yotei-2.002-rtgi-off.toml) | RTGI off patch sites only; merge into one TOML if combining | not measured here |
 | 02.002.000 | upstream reference: [DarthPotato/yotei-patches](https://github.com/DarthPotato/yotei-patches) | patches and benchmark source (Ryzen 5 3600 + RTX 3080 desktop: 15.6 fps at 1080p, ~23.8 fps with row 15) | |
