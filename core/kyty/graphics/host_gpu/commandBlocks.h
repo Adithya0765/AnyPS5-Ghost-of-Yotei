@@ -11,8 +11,11 @@ namespace Libs::Graphics {
 
 class CommandBlocks final {
 public:
-	static constexpr uint64_t BlockSize   = 64 * 1024;
-	static constexpr uint64_t AddressSize = uint64_t {1} << 44u;
+	static constexpr uint64_t BlockSize = 64 * 1024;
+	// Keep classification at 64 KiB, but open a smaller window to limit upload amplification.
+	static constexpr uint64_t WriteFaultOpenSize = 16 * 1024;
+	static constexpr uint64_t AddressSize        = uint64_t {1} << 44u;
+	static_assert(BlockSize % WriteFaultOpenSize == 0);
 
 	CommandBlocks() = default;
 	~CommandBlocks() {
