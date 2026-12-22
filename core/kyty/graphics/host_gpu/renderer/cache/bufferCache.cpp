@@ -527,11 +527,12 @@ BufferCache::WriteFaultOwner BufferCache::InvalidateGuestWriteFault(uint64_t vad
 	}
 	auto& stats   = g_write_block_stats;
 	bool  gpu_any = false;
-	if (m_memory_tracker.WriteFaultFindsOpen(page, FaultBlockSize, open_block, mark, &gpu_any)) {
+	const auto write_window = open_block ? CommandBlocks::WriteFaultOpenSize : FaultBlockSize;
+	if (m_memory_tracker.WriteFaultFindsOpen(page, write_window, open_block, mark, &gpu_any)) {
 		stats.already_open.fetch_add(1, std::memory_order_relaxed);
 		return owner_of(gpu_any, false);
 	}
-	const auto probe = m_memory_tracker.FaultWrite(page, FaultBlockSize, open_block, mark);
+	const auto probe = m_memory_tracker.FaultWrite(page, write_window, open_block, mark);
 	const auto owner = owner_of(probe.gpu, probe.tracked);
 	if (m_in_place && (command || segment) && probe.tracked) {
 		m_in_place->RequestConversion(page);
@@ -714,10 +715,10 @@ void BufferCache::LogWriteBlockSummary() {
 		return;
 	}
 	::Log::WriteToConsoleAndLog(fmt::format(
-	    "[kyty-write-blocks] summary of the last {:.0f} s: {} guest write faults, {} opened their 64 KiB block ({} clean pages "
+	    "[kyty-write-blocks] summary of the last {:.0f} s: {} guest write faults, {} opened their 16 KiB command/segment window ({} clean pages "
 	    "marked written with them), {} left to the page path; {:.1f} MiB of buffer uploads; faults by owner, first match: {} in "
 	    "a command buffer the CP read, {} elsewhere in a command buffer segment, {} in a block with a page the GPU wrote, {} "
-	    "watched by an image or texture, {} in a buffer of the cache, {} other; {:.1f} MiB of pages opened with a block handed "
+	    "watched by an image or texture, {} in a buffer of the cache, {} other; {:.1f} MiB of pages opened with a window handed "
 	    "to uploads; {} found their page already open, {} in command memory also watched by an image or table; {} uploads of "
 	    "buffers the GPU writes, {} copies made again for pages the guest wrote during the copy, {} uploads that kept the "
 	    "region locks through the copy\n",

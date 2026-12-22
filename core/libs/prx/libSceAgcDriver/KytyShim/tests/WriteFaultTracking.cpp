@@ -90,6 +90,29 @@ void DirtyPagesNeedNoLockedWork(RegionManager& region) {
 	Check(block.done && block.opened == 0, "fresh region: a block fault opened written pages again");
 }
 
+void CommandFaultOpensOnlyItsWriteWindow(RegionManager& region) {
+	constexpr uint64_t Window = Libs::Graphics::CommandBlocks::WriteFaultOpenSize;
+	static_assert(Window == 4 * TRACKER_PAGE_SIZE);
+	constexpr uint64_t WindowBase = 100 * Block;
+	std::scoped_lock    guard(region.lock);
+	region.ChangeState<DirtySource::Cpu, false>(WindowBase, Block);
+	const auto probe = region.FaultWrite(WindowBase + 5 * TRACKER_PAGE_SIZE, Window, true, TRACKER_PAGE_SIZE);
+	Check(probe.done && probe.opened == Window / TRACKER_PAGE_SIZE,
+	      "command write window: did not open exactly its pages");
+	bool gpu = false;
+	Check(region.WriteFaultFindsOpen(WindowBase + 5 * TRACKER_PAGE_SIZE, Window, true, TRACKER_PAGE_SIZE, &gpu),
+	      "command write window: an open page needs the region lock");
+	Check(!region.WriteFaultFindsOpen(WindowBase, Window, true, TRACKER_PAGE_SIZE, &gpu),
+	      "command write window: a closed sibling was treated as open");
+	Check(region.IsModified<DirtySource::Cpu>(WindowBase + 4 * TRACKER_PAGE_SIZE, Window),
+	      "command write window: pages in the window were not marked");
+	Check(!region.IsModified<DirtySource::Cpu>(WindowBase, 4 * TRACKER_PAGE_SIZE),
+	      "command write window: marked the earlier sibling window");
+	Check(!region.IsModified<DirtySource::Cpu>(WindowBase + 8 * TRACKER_PAGE_SIZE,
+	                                          Block - 8 * TRACKER_PAGE_SIZE),
+	      "command write window: marked the later sibling windows");
+}
+
 void PagesInPlaceAreNeverTracked(RegionManager& region) {
 	std::scoped_lock guard(region.lock);
 	const auto       begin = 2 * Block;
@@ -293,6 +316,7 @@ extern "C" int RunKytyWriteFaultTrackingTest() {
 	ConcurrentFaultsOnOpenPagesTakeNoLock(region);
 	OpenPageFaultStillSignalsTheWrite(pages);
 	OpenPageFaultCountsForBusyPages(pages);
+	CommandFaultOpensOnlyItsWriteWindow(region);
 	AtomicBitsLoseNoConcurrentWrite();
 	if (g_failures != 0) {
 		std::fprintf(stderr, "kyty_shim_write_fault_tracking: %d failure(s)\n", g_failures);
